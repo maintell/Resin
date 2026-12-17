@@ -122,6 +122,9 @@ func extractErrnoCode(err error) string {
 }
 
 func normalizeErrno(errno syscall.Errno) string {
+	if code, ok := normalizePlatformErrno(errno); ok {
+		return code
+	}
 	switch errno {
 	case syscall.ECONNREFUSED:
 		return "ECONNREFUSED"
@@ -175,5 +178,8 @@ func isClientReadResetError(err error) bool {
 	}
 
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "connection reset by peer") || strings.Contains(msg, "software caused connection abort")
+	return strings.Contains(msg, "connection reset by peer") ||
+		strings.Contains(msg, "software caused connection abort") ||
+		strings.Contains(msg, "forcibly closed") ||
+		strings.Contains(msg, "connection was aborted")
 }

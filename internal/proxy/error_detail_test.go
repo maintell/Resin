@@ -51,6 +51,28 @@ func TestSanitizeUpstreamErrMsg_TruncatesAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestIsClientReadResetError_MessageFallbacks(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "posix-connection-reset", err: errors.New("read tcp 127.0.0.1:1->127.0.0.1:2: connection reset by peer"), want: true},
+		{name: "posix-software-caused-abort", err: errors.New("read tcp: software caused connection abort"), want: true},
+		{name: "windows-forcibly-closed", err: errors.New("readfrom tcp 127.0.0.1:1->127.0.0.1:2: wsarecv: An existing connection was forcibly closed by the remote host."), want: true},
+		{name: "windows-connection-aborted", err: errors.New("read tcp: An established connection was aborted by the software in your host machine."), want: true},
+		{name: "unrelated", err: errors.New("read tcp: i/o timeout"), want: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isClientReadResetError(tc.err); got != tc.want {
+				t.Fatalf("isClientReadResetError(%v): got %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIsBenignTunnelCopyError(t *testing.T) {
 	cases := []struct {
 		name string
