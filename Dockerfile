@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
 WORKDIR /src/webui
 
 COPY webui/package.json webui/package-lock.json ./
@@ -9,7 +9,7 @@ RUN npm ci
 COPY webui/ ./
 RUN npm run build
 
-FROM golang:1.26.10-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS go-builder
 WORKDIR /src
 
 RUN apk add --no-cache git
@@ -17,14 +17,17 @@ RUN apk add --no-cache git
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . ./
+COPY . .
 COPY --from=web-builder /src/webui/dist ./webui/dist
 
-ARG VERSION
-ARG GIT_COMMIT
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
-RUN CGO_ENABLED=0 go build -trimpath -tags "with_quic with_wireguard with_grpc with_utls" \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
+  -tags "with_quic with_wireguard with_grpc with_utls with_embedded_tor with_naive_outbound" \
   -ldflags="-s -w \
   -X github.com/Resinat/Resin/internal/buildinfo.Version=${VERSION} \
   -X github.com/Resinat/Resin/internal/buildinfo.GitCommit=${GIT_COMMIT} \
@@ -32,8 +35,6 @@ RUN CGO_ENABLED=0 go build -trimpath -tags "with_quic with_wireguard with_grpc w
   -o /out/resin ./cmd/resin
 
 FROM alpine:3.21
-# NOTE: Keep this runtime stage in sync with .github/Dockerfile.release.
-# GHCR release images are built from .github/Dockerfile.release, not this file.
 RUN apk add --no-cache ca-certificates tzdata su-exec \
   && addgroup -S resin \
   && adduser -S -G resin -h /var/lib/resin resin \
