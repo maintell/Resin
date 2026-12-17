@@ -126,3 +126,51 @@ type SubscriptionNodeKey struct {
 	SubscriptionID string
 	NodeHash       string
 }
+
+// URNetworkAccount stores a URnetwork Instant Account credential and quota state.
+type URNetworkAccount struct {
+	NetworkID              string `json:"network_id"`
+	NetworkName            string `json:"network_name"`
+	Seedphrase             string `json:"seedphrase"`
+	ByJWT                  string `json:"by_jwt"`
+	APIKey                 string `json:"api_key"`
+	Enabled                bool   `json:"enabled"`
+	CreatedAtNs            int64  `json:"created_at_ns"`
+	UpdatedAtNs            int64  `json:"updated_at_ns"`
+	LastLoginAtNs          int64  `json:"last_login_at_ns"`
+	LastQuotaAtNs          int64  `json:"last_quota_at_ns"`
+	QuotaStartBytes        int64  `json:"quota_start_bytes"`
+	QuotaBalanceBytes      int64  `json:"quota_balance_bytes"`
+	QuotaOpenTransferBytes int64  `json:"quota_open_transfer_bytes"`
+	QuotaResetAtNs         int64  `json:"quota_reset_at_ns"`
+	PlanLabel              string `json:"plan_label"`
+	Status                 string `json:"status"`
+	LastError              string `json:"last_error"`
+}
+
+// URNetworkProxy stores a URnetwork hosted HTTPS proxy and its test state.
+type URNetworkProxy struct {
+	ClientID            string `json:"client_id"`
+	NetworkID           string `json:"network_id"`
+	HTTPSProxyURL       string `json:"https_proxy_url"`
+	HTTPProxyURL        string `json:"http_proxy_url"`
+	ProxyHost           string `json:"proxy_host"`
+	HTTPSProxyPort      int    `json:"https_proxy_port"`
+	AuthToken           string `json:"auth_token"`
+	Description         string `json:"description"`
+	LocationID          string `json:"location_id"`
+	LocationName        string `json:"location_name"`
+	LocationType        string `json:"location_type"`
+	CountryCode         string `json:"country_code"`
+	PinnedProviderID    string `json:"pinned_provider_id"`
+	ExitIPsJSON         string `json:"exit_ips_json"`
+	NodeHash            string `json:"node_hash"`
+	Status              string `json:"status"`
+	CreatedAtNs         int64  `json:"created_at_ns"`
+	AcceptedAtNs        int64  `json:"accepted_at_ns"`
+	LastTestedAtNs      int64  `json:"last_tested_at_ns"`
+	LastTestOK          bool   `json:"last_test_ok"`
+	LastTestError       string `json:"last_test_error"`
+	ConsecutiveFailures int    `json:"consecutive_failures"`
+	ReplacedAtNs        int64  `json:"replaced_at_ns"`
+}

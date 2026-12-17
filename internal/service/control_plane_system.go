@@ -17,6 +17,7 @@ import (
 	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/topology"
+	"github.com/Resinat/Resin/internal/urnetwork"
 )
 
 // ServiceError wraps an error with a code for API response mapping.
@@ -61,6 +62,7 @@ type ControlPlaneService struct {
 	RuntimeCfg      *atomic.Pointer[config.RuntimeConfig]
 	EnvCfg          *config.EnvConfig
 	EndpointRuntime EndpointRuntime
+	URMgr           *urnetwork.Manager
 
 	configMu      sync.Mutex
 	configVersion int

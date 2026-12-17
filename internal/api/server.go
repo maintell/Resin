@@ -126,6 +126,18 @@ func NewServerWithAddress(
 		authed.Handle("GET /api/v1/geoip/lookup", HandleGeoIPLookup(cp))
 		authed.Handle("POST /api/v1/geoip/lookup", HandleGeoIPLookupPost(cp))
 		authed.Handle("POST /api/v1/geoip/actions/update-now", HandleGeoIPUpdate(cp))
+
+		// URnetwork integration.
+		if cp.URMgr != nil {
+			authed.Handle("GET /api/v1/urnetwork/config", HandleGetURNetworkConfig(cp))
+			authed.Handle("PUT /api/v1/urnetwork/config", HandleUpdateURNetworkConfig(cp))
+			authed.Handle("GET /api/v1/urnetwork/locations", HandleFindURNetworkLocations(cp))
+			authed.Handle("GET /api/v1/urnetwork/accounts", HandleListURNetworkAccounts(cp))
+			authed.Handle("POST /api/v1/urnetwork/accounts", HandleCreateURNetworkAccounts(cp))
+			authed.Handle("GET /api/v1/urnetwork/accounts/{network_id}/credentials", HandleGetURNetworkCredentials(cp))
+			authed.Handle("DELETE /api/v1/urnetwork/accounts/{network_id}", HandleDeleteURNetworkAccount(cp))
+			authed.Handle("POST /api/v1/urnetwork/accounts/{network_id}/actions/{action}", HandleTriggerURNetworkAccountAction(cp))
+		}
 	}
 
 	// Request log endpoints (always registered if repo is available).

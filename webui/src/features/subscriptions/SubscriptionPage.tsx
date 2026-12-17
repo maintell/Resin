@@ -557,9 +557,13 @@ export function SubscriptionPage() {
   };
 
   const openDrawer = useCallback((subscription: Subscription) => {
+    if (subscription.managed_by === "urnetwork") {
+      showToast("error", t("URnetwork 托管订阅由 URnetwork 页面自动管理"));
+      return;
+    }
     setSelectedSubscriptionId(subscription.id);
     setDrawerOpen(true);
-  }, []);
+  }, [showToast, t]);
 
   const handleRefresh = useCallback(async (subscription: Subscription) => {
     if (!markRefreshPending(subscription.id)) {
@@ -617,7 +621,15 @@ export function SubscriptionPage() {
     () => [
       col.accessor("name", {
         header: t("名称"),
-        cell: (info) => <p className="subscriptions-name-cell">{info.getValue()}</p>,
+        cell: (info) => {
+          const s = info.row.original;
+          return (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <p className="subscriptions-name-cell">{info.getValue()}</p>
+              {s.managed_by === "urnetwork" ? <Badge variant="info">{t("URnetwork 自动管理")}</Badge> : null}
+            </div>
+          );
+        },
       }),
       col.accessor("url", {
         header: t("订阅源"),
@@ -683,14 +695,17 @@ export function SubscriptionPage() {
         cell: (info) => {
           const s = info.row.original;
           const enabled = displayedEnabledState(s);
-          const toggleLabel = enabled
-            ? t("停用订阅 {{name}}", { name: s.name })
-            : t("启用订阅 {{name}}", { name: s.name });
+          const managed = s.managed_by === "urnetwork";
+          const toggleLabel = managed
+            ? t("URnetwork 托管订阅由 URnetwork 页面自动管理")
+            : enabled
+              ? t("停用订阅 {{name}}", { name: s.name })
+              : t("启用订阅 {{name}}", { name: s.name });
           return (
             <div className="subscription-enabled-cell" title={toggleLabel} onClick={(event) => event.stopPropagation()}>
               <Switch
                 checked={enabled}
-                disabled={isEnabledTogglePending(s.id)}
+                disabled={managed || isEnabledTogglePending(s.id)}
                 onChange={(event) => void handleEnabledChange(s, event.target.checked)}
                 aria-label={toggleLabel}
               />
@@ -701,15 +716,35 @@ export function SubscriptionPage() {
       col.display({
         id: "chain_mode",
         header: t("链式代理"),
-        cell: (info) => (
-          <SubscriptionChainSwitch subscription={info.row.original} onModeChange={handleChainModeChange} />
-        ),
+        cell: (info) => {
+          if (info.row.original.managed_by === "urnetwork") {
+            return <span className="muted">-</span>;
+          }
+          return <SubscriptionChainSwitch subscription={info.row.original} onModeChange={handleChainModeChange} />;
+        },
       }),
       col.display({
         id: "actions",
         header: t("操作"),
         cell: (info) => {
           const s = info.row.original;
+          if (s.managed_by === "urnetwork") {
+            return (
+              <div className="subscriptions-row-actions" onClick={(event) => event.stopPropagation()}>
+                <Link
+                  className="btn btn-ghost btn-sm"
+                  to={`/nodes?subscription_id=${encodeURIComponent(s.id)}`}
+                  title={t("预览节点池")}
+                  aria-label={t("预览订阅 {{name}} 的节点池", { name: s.name })}
+                >
+                  <Eye size={14} />
+                </Link>
+                <Link className="btn btn-ghost btn-sm" to="/urnetwork" title={t("URnetwork 管理")}>
+                  {t("管理")}
+                </Link>
+              </div>
+            );
+          }
           return (
             <div className="subscriptions-row-actions" onClick={(event) => event.stopPropagation()}>
               <Link

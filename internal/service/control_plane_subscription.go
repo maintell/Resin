@@ -14,6 +14,7 @@ import (
 	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/subscription"
 	"github.com/Resinat/Resin/internal/topology"
+	"github.com/Resinat/Resin/internal/urnetwork"
 )
 
 // ------------------------------------------------------------------
@@ -41,6 +42,7 @@ type SubscriptionResponse struct {
 	LastChecked             string `json:"last_checked,omitempty"`
 	LastUpdated             string `json:"last_updated,omitempty"`
 	LastError               string `json:"last_error,omitempty"`
+	ManagedBy               string `json:"managed_by,omitempty"`
 }
 
 func (s *ControlPlaneService) subToResponse(sub *subscription.Subscription) SubscriptionResponse {
@@ -92,7 +94,14 @@ func (s *ControlPlaneService) subToResponse(sub *subscription.Subscription) Subs
 		resp.LastUpdated = time.Unix(0, lu).UTC().Format(time.RFC3339Nano)
 	}
 	resp.LastError = sub.GetLastError()
+	if sub.ID == urnetwork.ManagedSubscriptionID {
+		resp.ManagedBy = "urnetwork"
+	}
 	return resp
+}
+
+func isManagedSubscription(id string) bool {
+	return id == urnetwork.ManagedSubscriptionID
 }
 
 // ListSubscriptions returns all subscriptions, optionally filtered by enabled.
@@ -285,6 +294,9 @@ func (s *ControlPlaneService) CreateSubscription(req CreateSubscriptionRequest) 
 // This is not RFC 7396 JSON Merge Patch: patch must be a non-empty object and
 // null values are rejected.
 func (s *ControlPlaneService) UpdateSubscription(id string, patchJSON json.RawMessage) (*SubscriptionResponse, error) {
+	if isManagedSubscription(id) {
+		return nil, conflict("subscription is managed by the URnetwork integration and is read-only")
+	}
 	sub := s.SubMgr.Lookup(id)
 	if sub == nil {
 		return nil, notFound("subscription not found")
@@ -513,6 +525,9 @@ func (s *ControlPlaneService) updateSubscriptionLocked(sub *subscription.Subscri
 
 // DeleteSubscription deletes a subscription and evicts its nodes.
 func (s *ControlPlaneService) DeleteSubscription(id string) error {
+	if isManagedSubscription(id) {
+		return conflict("subscription is managed by the URnetwork integration and is read-only")
+	}
 	sub := s.SubMgr.Lookup(id)
 	if sub == nil {
 		return notFound("subscription not found")
@@ -572,6 +587,9 @@ func (s *ControlPlaneService) RefreshSubscription(id string) error {
 // It marks nodes as evicted (while keeping managed hashes) for nodes currently
 // circuit-open, and nodes with no outbound while carrying a non-empty last error.
 func (s *ControlPlaneService) CleanupSubscriptionCircuitOpenNodes(id string) (int, error) {
+	if isManagedSubscription(id) {
+		return 0, conflict("subscription is managed by the URnetwork integration and is read-only")
+	}
 	return s.cleanupSubscriptionCircuitOpenNodesWithHook(id, nil)
 }
 

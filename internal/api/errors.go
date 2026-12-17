@@ -53,6 +53,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 			status = http.StatusNotFound
 		case "CONFLICT":
 			status = http.StatusConflict
+		case "RATE_LIMITED":
+			status = http.StatusTooManyRequests
+		case "UPSTREAM":
+			status = http.StatusBadGateway
 		default:
 			status = http.StatusInternalServerError
 		}

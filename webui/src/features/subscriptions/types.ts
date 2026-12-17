@@ -18,6 +18,7 @@ export type Subscription = {
   last_checked?: string;
   last_updated?: string;
   last_error?: string;
+  managed_by?: string;
 };
 
 export type PageResponse<T> = {

@@ -10,3 +10,7 @@ PublishToRegistry.sh
 .claude/
 .omc/
 .local/
+
+# urproxy runtime files (contain URnetwork credentials)
+/urproxy-state.json
+/urproxy-proxies.txt

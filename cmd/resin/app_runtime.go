@@ -25,6 +25,7 @@ import (
 	"github.com/Resinat/Resin/internal/routing"
 	"github.com/Resinat/Resin/internal/service"
 	"github.com/Resinat/Resin/internal/state"
+	"github.com/Resinat/Resin/internal/urnetwork"
 	"github.com/joho/godotenv"
 )
 
@@ -41,6 +42,7 @@ type resinApp struct {
 	requestlogSvc   *requestlog.Service
 	endpointManager *endpointRuntimeManager
 	transportPool   *proxy.OutboundTransportPool
+	urMgr           *urnetwork.Manager
 }
 
 func run() error {
@@ -107,6 +109,21 @@ func newResinApp(envCfg *config.EnvConfig, engine *state.StateEngine) (*resinApp
 		return nil, err
 	}
 	app.wireRetryDownloader(retryDL)
+
+	// URnetwork manager must exist before bootstrap so its managed local
+	// subscription row is present when bootstrapTopology reads subscriptions.
+	urMgr, err := urnetwork.NewManager(urnetwork.Deps{
+		Engine:    engine,
+		SubMgr:    app.topoRuntime.subManager,
+		Pool:      app.topoRuntime.pool,
+		Scheduler: app.topoRuntime.scheduler,
+		ProbeMgr:  app.topoRuntime.probeMgr,
+		Logger:    log.Default(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("urnetwork manager: %w", err)
+	}
+	app.urMgr = urMgr
 
 	if err := app.bootstrapFromPersistence(engine); err != nil {
 		return nil, err
@@ -360,6 +377,11 @@ func (a *resinApp) startBackgroundServices() {
 	a.topoRuntime.scheduler.Start()
 	a.topoRuntime.scheduler.ForceRefreshAllAsync()
 	log.Println("Subscription scheduler started; forced full refresh running in background (batch 3)")
+
+	if a.urMgr != nil {
+		a.urMgr.Start()
+		log.Println("URnetwork manager started")
+	}
 }
 
 func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
@@ -382,6 +404,7 @@ func (a *resinApp) buildNetworkServers(engine *state.StateEngine) error {
 		ProbeMgr:       a.topoRuntime.probeMgr,
 		GeoIP:          a.geoSvc,
 		MatcherRuntime: a.accountMatcher,
+		URMgr:          a.urMgr,
 	}
 
 	apiSrv := api.NewServerWithAddress(
@@ -563,6 +586,11 @@ func (a *resinApp) shutdown(ctx context.Context) {
 
 	a.topoRuntime.ephemeralCleaner.Stop()
 	log.Println("Ephemeral cleaner stopped")
+
+	if a.urMgr != nil {
+		a.urMgr.Stop()
+		log.Println("URnetwork manager stopped")
+	}
 
 	a.topoRuntime.scheduler.Stop()
 	log.Println("Subscription scheduler stopped")
