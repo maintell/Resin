@@ -221,6 +221,24 @@ func (m *Manager) resinNodeCircuitOpen(p *model.URNetworkProxy) bool {
 	return entry.IsCircuitOpen() || (!entry.HasOutbound() && entry.GetLastError() != "")
 }
 
+// triggerResinNodeProbe asks Resin's probe manager to immediately probe the
+// node so a successful probe clears its circuit breaker without waiting for
+// the hourly default probe interval.
+func (m *Manager) triggerResinNodeProbe(p *model.URNetworkProxy) {
+	if m.probeMgr == nil || m.pool == nil || p == nil || p.NodeHash == "" {
+		return
+	}
+	h, err := node.ParseHex(p.NodeHash)
+	if err != nil {
+		return
+	}
+	if _, ok := m.pool.GetEntry(h); !ok {
+		return
+	}
+	m.probeMgr.TriggerImmediateEgressProbe(h)
+	m.probeMgr.TriggerImmediateLatencyProbe(h)
+}
+
 func (m *Manager) clearRemoteProxies(ctx context.Context, client *APIClient, networkID string) error {
 	return m.withAuth(ctx, client, networkID, func(token string) error {
 		proxies, err := client.ListProxies(ctx, token)

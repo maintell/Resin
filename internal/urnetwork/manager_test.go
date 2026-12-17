@@ -9,9 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Resinat/Resin/internal/model"
+	"github.com/Resinat/Resin/internal/node"
 	"github.com/Resinat/Resin/internal/state"
 	"github.com/Resinat/Resin/internal/subscription"
 	"github.com/Resinat/Resin/internal/topology"
@@ -445,6 +448,60 @@ func TestManagerCreateAccountRotateAndTestFailure(t *testing.T) {
 		sub := subMgr.Lookup(ManagedSubscriptionID)
 		return sub != nil && strings.Contains(sub.Content(), "tok-3.")
 	}, "quota reset restores account and subscription")
+}
+
+func TestManagerCircuitOpenTriggersEarlyRetest(t *testing.T) {
+	fake, srv := newFakeURServer(t)
+	checker := &fakeChecker{}
+	checker.set(func(rawURL string) CheckResult { return okCheckResult("9.8.7.6", "RCN") })
+	mgr, subMgr, _ := setupTestManager(t, fake, srv, checker)
+
+	res, err := mgr.CreateAccounts(context.Background(), 1)
+	if err != nil || len(res.Created) != 1 {
+		t.Fatalf("CreateAccounts: %+v err=%v", res, err)
+	}
+	netID := res.Created[0].NetworkID
+	waitFor(t, 5*time.Second, func() bool {
+		s, ok := mgr.GetAccountSnapshot(netID)
+		return ok && s.Proxy != nil && s.Proxy.Status == ProxyStatusActive
+	}, "account active")
+
+	snap, _ := mgr.GetAccountSnapshot(netID)
+	sub := subMgr.Lookup(ManagedSubscriptionID)
+	if sub == nil {
+		t.Fatal("managed subscription missing")
+	}
+	parsed, err := subscription.ParseGeneralSubscription([]byte(sub.Content()))
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse subscription: nodes=%d err=%v", len(parsed), err)
+	}
+	h := node.HashFromRawOptions(parsed[0].RawOptions)
+	if h.Hex() != snap.Proxy.NodeHash {
+		t.Fatalf("node hash mismatch: %s vs %s", h.Hex(), snap.Proxy.NodeHash)
+	}
+	mgr.pool.AddNodeFromSub(h, parsed[0].RawOptions, sub.ID)
+	entry, ok := mgr.pool.GetEntry(h)
+	if !ok {
+		t.Fatal("node missing from pool")
+	}
+	entry.CircuitOpenSince.Store(time.Now().Add(-time.Minute).UnixNano())
+	if _, err := mgr.updateProxy(snap.Proxy.ClientID, func(p *model.URNetworkProxy) {
+		p.LastTestedAtNs = time.Now().Add(-time.Minute).UnixNano()
+	}); err != nil {
+		t.Fatalf("update proxy: %v", err)
+	}
+
+	var calls int64
+	checker.set(func(rawURL string) CheckResult {
+		atomic.AddInt64(&calls, 1)
+		return okCheckResult("9.8.7.6", "RCN")
+	})
+	mgr.tick()
+	waitFor(t, 5*time.Second, func() bool { return atomic.LoadInt64(&calls) > 0 }, "early retest while circuit open")
+	waitFor(t, 5*time.Second, func() bool {
+		s, ok := mgr.GetAccountSnapshot(netID)
+		return ok && s.Proxy != nil && time.Since(time.Unix(0, s.Proxy.LastTestedAtNs)) < time.Minute
+	}, "proxy last_tested_at refreshed")
 }
 
 func TestManagerDeleteAccountRemovesProxyAndSubscription(t *testing.T) {

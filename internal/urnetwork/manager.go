@@ -1092,7 +1092,12 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 	}
 
 	// 4. Periodic availability/IDC test for the active proxy.
-	due := forceTest || active.LastTestedAtNs == 0 ||
+	circuitOpen := m.resinNodeCircuitOpen(active)
+	if circuitOpen {
+		m.logf("[URnetwork] [%s] 节点处于熔断状态，触发 Resin 主动探活", acct.NetworkName)
+		m.triggerResinNodeProbe(active)
+	}
+	due := forceTest || circuitOpen || active.LastTestedAtNs == 0 ||
 		time.Since(time.Unix(0, active.LastTestedAtNs)) >= cfg.TestInterval.Std()
 	if !m.proxyIncluded(acct, active) {
 		due = true
