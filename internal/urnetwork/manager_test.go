@@ -487,17 +487,24 @@ func TestManagerCircuitOpenTriggersEarlyRetest(t *testing.T) {
 		t.Fatal("node missing from pool")
 	}
 	entry.CircuitOpenSince.Store(time.Now().Add(-time.Minute).UnixNano())
-	if _, err := mgr.updateProxy(snap.Proxy.ClientID, func(p *model.URNetworkProxy) {
-		p.LastTestedAtNs = time.Now().Add(-time.Minute).UnixNano()
-	}); err != nil {
-		t.Fatalf("update proxy: %v", err)
-	}
 
 	var calls int64
 	checker.set(func(rawURL string) CheckResult {
 		atomic.AddInt64(&calls, 1)
 		return okCheckResult("9.8.7.6", "RCN")
 	})
+	// A freshly accepted proxy (last_tested_at ≈ now) must not be rechecked
+	// immediately just because its new pool node starts circuit-open.
+	mgr.processAccount(context.Background(), netID)
+	if atomic.LoadInt64(&calls) != 0 {
+		t.Fatal("freshly accepted proxy was rechecked immediately")
+	}
+
+	if _, err := mgr.updateProxy(snap.Proxy.ClientID, func(p *model.URNetworkProxy) {
+		p.LastTestedAtNs = time.Now().Add(-time.Minute).UnixNano()
+	}); err != nil {
+		t.Fatalf("update proxy: %v", err)
+	}
 	mgr.tick()
 	waitFor(t, 5*time.Second, func() bool { return atomic.LoadInt64(&calls) > 0 }, "early retest while circuit open")
 	waitFor(t, 5*time.Second, func() bool {
