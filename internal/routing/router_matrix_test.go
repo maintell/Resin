@@ -275,7 +275,10 @@ func TestRouteRequest_SameIPRotationMissRecreatesLease(t *testing.T) {
 		return NewPlatformRoutingState(), false
 	})
 
-	oldExpiry := time.Now().Add(time.Hour).UnixNano()
+	// Use an expiry offset different from the platform sticky TTL so the
+	// "recreated lease gets a fresh expiry" check does not depend on
+	// wall-clock granularity (Windows time.Now ticks are about 0.5ms).
+	oldExpiry := time.Now().Add(30 * time.Minute).UnixNano()
 	oldLease := Lease{
 		NodeHash:       currentHash,
 		EgressIP:       currentEntry.GetEgressIP(),
