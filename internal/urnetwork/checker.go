@@ -41,8 +41,24 @@ type ExitObservation struct {
 	LookupErrors []string `json:"lookup_errors,omitempty"`
 }
 
+// IppureCheck is the mandatory residential verdict from
+// https://my.ippure.com/v1/info queried through the candidate proxy.
+type IppureCheck struct {
+	IP            string `json:"ip,omitempty"`
+	ASN           int    `json:"asn,omitempty"`
+	Organization  string `json:"asOrganization,omitempty"`
+	FraudScore    *int   `json:"fraudScore,omitempty"`
+	IsResidential *bool  `json:"isResidential,omitempty"`
+	IsBroadcast   *bool  `json:"isBroadcast,omitempty"`
+}
+
+func (c *IppureCheck) Residential() bool {
+	return c != nil && c.IsResidential != nil && *c.IsResidential
+}
+
 type CheckResult struct {
 	Observations []ExitObservation `json:"observations"`
+	Ippure       *IppureCheck      `json:"ippure,omitempty"`
 	ProbeErrors  []string          `json:"probe_errors,omitempty"`
 	IDC          bool              `json:"idc"`
 	Verified     bool              `json:"verified"`
@@ -50,7 +66,7 @@ type CheckResult struct {
 }
 
 func (r CheckResult) Acceptable() bool {
-	return r.Verified && !r.IDC && len(r.ProbeErrors) == 0 && len(r.Observations) > 0
+	return r.Verified && !r.IDC && len(r.ProbeErrors) == 0 && len(r.Observations) > 0 && r.Ippure.Residential()
 }
 
 // Summary returns a compact human-readable summary of the failure reasons.
@@ -118,6 +134,8 @@ var defaultProbeTargets = []ProbeTarget{
 	{Name: "ipinfo", URL: "https://ipinfo.io/json"},
 	{Name: "ipwhois", URL: "https://ipwho.is/"},
 }
+
+const ippureInfoURL = "https://my.ippure.com/v1/info"
 
 func parseProbeNames(csv string) ([]ProbeTarget, error) {
 	known := map[string]ProbeTarget{}
@@ -224,6 +242,8 @@ func (c *Checker) CheckProxy(ctx context.Context, proxyURL *url.URL) CheckResult
 		err    error
 	}
 	outcomes := make([]probeOutcome, len(c.Probes))
+	var ippure *IppureCheck
+	var ippureErr error
 	var wg sync.WaitGroup
 	for i, target := range c.Probes {
 		wg.Add(1)
@@ -233,9 +253,19 @@ func (c *Checker) CheckProxy(ctx context.Context, proxyURL *url.URL) CheckResult
 			outcomes[i] = probeOutcome{target: target, obs: obs, err: err}
 		}(i, target)
 	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ippure, ippureErr = c.runIppureProbe(ctx, client)
+	}()
 	wg.Wait()
 
 	var result CheckResult
+	if ippureErr != nil {
+		result.ProbeErrors = append(result.ProbeErrors, redactProxy("ippure: "+ippureErr.Error(), proxyURL))
+	} else {
+		result.Ippure = ippure
+	}
 	for _, outcome := range outcomes {
 		if outcome.err != nil {
 			msg := redactProxy(fmt.Sprintf("%s: %v", outcome.target.Name, outcome.err), proxyURL)
@@ -309,7 +339,69 @@ func (c *Checker) CheckProxy(ctx context.Context, proxyURL *url.URL) CheckResult
 		result.IDC = false
 		result.Verified = false
 	}
+	// Mandatory residential gate: only isResidential=true from ippure is
+	// accepted; false or missing (or probe failure above) must rotate.
+	if result.Ippure != nil && !result.Ippure.Residential() {
+		result.IDC = true
+		if result.Ippure.IsResidential == nil {
+			result.Reasons = append(result.Reasons, "ippure: isResidential 字段缺失")
+		} else {
+			result.Reasons = append(result.Reasons, ippureRejectReason(result.Ippure))
+		}
+	}
 	return result
+}
+
+func (c *Checker) runIppureProbe(ctx context.Context, client *http.Client) (*IppureCheck, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, c.ProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, ippureInfoURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", c.UserAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(raw)), 160))
+	}
+	return parseIppureInfo(raw)
+}
+
+func parseIppureInfo(raw []byte) (*IppureCheck, error) {
+	var out IppureCheck
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("解析 ippure 失败: %w", err)
+	}
+	return &out, nil
+}
+
+func ippureRejectReason(v *IppureCheck) string {
+	parts := make([]string, 0, 4)
+	if v.IP != "" {
+		parts = append(parts, "ip="+v.IP)
+	}
+	if v.ASN > 0 {
+		parts = append(parts, fmt.Sprintf("asn=%d", v.ASN))
+	}
+	if v.Organization != "" {
+		parts = append(parts, "org="+v.Organization)
+	}
+	if v.FraudScore != nil {
+		parts = append(parts, fmt.Sprintf("fraud_score=%d", *v.FraudScore))
+	}
+	if len(parts) == 0 {
+		return "ippure: isResidential=false"
+	}
+	return "ippure: isResidential=false（" + strings.Join(parts, ", ") + "）"
 }
 
 func newProxyHTTPClient(proxyURL *url.URL, timeout time.Duration) (*http.Client, error) {

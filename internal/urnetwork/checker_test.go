@@ -154,7 +154,12 @@ func TestClassifyExit(t *testing.T) {
 }
 
 func TestCheckResultAcceptable(t *testing.T) {
-	ok := CheckResult{Observations: []ExitObservation{{Verified: true}}, Verified: true}
+	residential := true
+	ok := CheckResult{
+		Observations: []ExitObservation{{Verified: true}},
+		Verified:     true,
+		Ippure:       &IppureCheck{IsResidential: &residential},
+	}
 	if !ok.Acceptable() {
 		t.Fatal("expected acceptable result")
 	}
@@ -172,6 +177,49 @@ func TestCheckResultAcceptable(t *testing.T) {
 	probeErr.ProbeErrors = []string{"ipinfo: timeout"}
 	if probeErr.Acceptable() {
 		t.Fatal("result with probe errors must not be acceptable")
+	}
+	missingIppure := ok
+	missingIppure.Ippure = nil
+	if missingIppure.Acceptable() {
+		t.Fatal("result without ippure must not be acceptable")
+	}
+	nonResidentialValue := false
+	nonResidential := ok
+	nonResidential.Ippure = &IppureCheck{IsResidential: &nonResidentialValue}
+	if nonResidential.Acceptable() {
+		t.Fatal("ippure isResidential=false must not be acceptable")
+	}
+	missingField := ok
+	missingField.Ippure = &IppureCheck{}
+	if missingField.Acceptable() {
+		t.Fatal("ippure with missing isResidential must not be acceptable")
+	}
+}
+
+func TestParseIppureInfo(t *testing.T) {
+	raw := []byte(`{"ip":"68.164.34.188","asn":402898,"asOrganization":"Internet Utilities NA LLC","fraudScore":86,"isResidential":false,"isBroadcast":false}`)
+	info, err := parseIppureInfo(raw)
+	if err != nil {
+		t.Fatalf("parseIppureInfo: %v", err)
+	}
+	if info.IP != "68.164.34.188" || info.ASN != 402898 || info.Organization != "Internet Utilities NA LLC" {
+		t.Fatalf("unexpected ippure info: %+v", info)
+	}
+	if info.Residential() {
+		t.Fatal("expected isResidential=false")
+	}
+	if reason := ippureRejectReason(info); !strings.Contains(reason, "isResidential=false") || !strings.Contains(reason, "asn=402898") {
+		t.Fatalf("unexpected reject reason: %q", reason)
+	}
+	residentialRaw := []byte(`{"ip":"1.2.3.4","isResidential":true}`)
+	resInfo, err := parseIppureInfo(residentialRaw)
+	if err != nil || !resInfo.Residential() {
+		t.Fatalf("expected residential=true, info=%+v err=%v", resInfo, err)
+	}
+	missingRaw := []byte(`{"ip":"1.2.3.4"}`)
+	missingInfo, err := parseIppureInfo(missingRaw)
+	if err != nil || missingInfo.Residential() {
+		t.Fatalf("missing isResidential must not be residential, info=%+v err=%v", missingInfo, err)
 	}
 }
 

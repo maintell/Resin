@@ -40,8 +40,10 @@ func (f *fakeChecker) CheckProxyURL(_ context.Context, rawURL string) CheckResul
 
 func okCheckResult(ip, org string) CheckResult {
 	f := false
+	residential := true
 	return CheckResult{
 		Verified: true,
+		Ippure:   &IppureCheck{IP: ip, Organization: org, IsResidential: &residential},
 		Observations: []ExitObservation{{
 			Probe: "myip", IP: ip, Org: org, Hosting: &f, Verified: true,
 		}},

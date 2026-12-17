@@ -178,8 +178,10 @@ type urAPITestChecker struct{}
 
 func (urAPITestChecker) CheckProxyURL(_ context.Context, _ string) urnetwork.CheckResult {
 	hosting := false
+	residential := true
 	return urnetwork.CheckResult{
 		Verified: true,
+		Ippure:   &urnetwork.IppureCheck{IP: "203.0.113.9", IsResidential: &residential},
 		Observations: []urnetwork.ExitObservation{{
 			Probe: "myip", IP: "203.0.113.9", Org: "Residential ISP", Hosting: &hosting, Verified: true,
 		}},
