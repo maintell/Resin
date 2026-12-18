@@ -1065,7 +1065,7 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 	// 3. Active proxy state.
 	active := m.getActiveProxyCopy(networkID)
 	if active != nil && active.Status == ProxyStatusActive && active.AcceptedAtNs > 0 && forceRotate {
-		m.logf("[URnetwork] [%s] 手动刷新代理 %s", acct.NetworkName, shortClientID(active.ClientID))
+		m.logf("[URnetwork] [%s] 手动刷新代理 %s（区域=%s provider=%s）", acct.NetworkName, shortClientID(active.ClientID), active.LocationName, providerLogLabel(active.PinnedProviderID))
 		now := time.Now().UnixNano()
 		_, _ = m.updateProxy(active.ClientID, func(p *model.URNetworkProxy) {
 			p.Status = ProxyStatusReplaced
@@ -1124,7 +1124,7 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 		if err := m.syncSubscription(); err != nil {
 			m.logf("[URnetwork] 更新托管订阅失败: %v", err)
 		}
-		m.logf("[URnetwork] [%s] 代理出口正常: %s", acct.NetworkName, summarizeExitIPs(res.Observations))
+		m.logf("[URnetwork] [%s] 代理通过周期检测（区域=%s provider=%s）: %s; %s", acct.NetworkName, active.LocationName, providerLogLabel(active.PinnedProviderID), summarizeExitIPs(res.Observations), summarizeIppure(res.Ippure))
 		return
 	}
 	failMsg := res.Summary()
@@ -1132,6 +1132,7 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 	if failures < cfg.FailureThreshold {
 		m.applyProxyFailure(active.ClientID, failMsg, failures, now, res.Observations)
 		m.setAccountLastError(networkID, fmt.Sprintf("代理检测失败(%d/%d): %s", failures, cfg.FailureThreshold, failMsg))
+		m.logf("[URnetwork] [%s] 代理周期检测失败(%d/%d，区域=%s provider=%s): %s; %s", acct.NetworkName, failures, cfg.FailureThreshold, active.LocationName, providerLogLabel(active.PinnedProviderID), failMsg, summarizeIppure(res.Ippure))
 		return
 	}
 	// Refresh quota before rotating; an exhausted account must not spin.
@@ -1142,7 +1143,7 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 			return
 		}
 	}
-	m.logf("[URnetwork] [%s] 代理检测失败，开始刷新: %s", acct.NetworkName, failMsg)
+	m.logf("[URnetwork] [%s] 代理检测失败，开始刷新（区域=%s provider=%s）: %s; %s", acct.NetworkName, active.LocationName, providerLogLabel(active.PinnedProviderID), failMsg, summarizeIppure(res.Ippure))
 	m.applyProxyFailure(active.ClientID, failMsg, failures, now, res.Observations)
 	_, _ = m.updateProxy(active.ClientID, func(p *model.URNetworkProxy) {
 		p.Status = ProxyStatusReplaced
@@ -1152,6 +1153,39 @@ func (m *Manager) processAccount(ctx context.Context, networkID string) {
 	if err := m.rotateUntilUsable(ctx, client, checker, networkID); err != nil && ctx.Err() == nil {
 		m.logf("[URnetwork] [%s] 轮换代理失败: %v", acct.NetworkName, err)
 	}
+}
+
+func providerLogLabel(providerID string) string {
+	id := strings.TrimSpace(providerID)
+	if id == "" {
+		return "未钉住"
+	}
+	return shortClientID(id)
+}
+
+func summarizeIppure(v *IppureCheck) string {
+	if v == nil {
+		return "ippure=无结果"
+	}
+	parts := []string{}
+	if v.IsResidential == nil {
+		parts = append(parts, "isResidential=缺失")
+	} else {
+		parts = append(parts, fmt.Sprintf("isResidential=%t", *v.IsResidential))
+	}
+	if v.IP != "" {
+		parts = append(parts, "ip="+v.IP)
+	}
+	if v.ASN != 0 {
+		parts = append(parts, fmt.Sprintf("asn=%d", v.ASN))
+	}
+	if v.Organization != "" {
+		parts = append(parts, "org="+v.Organization)
+	}
+	if v.FraudScore != nil {
+		parts = append(parts, fmt.Sprintf("fraud_score=%d", *v.FraudScore))
+	}
+	return "ippure(" + strings.Join(parts, ", ") + ")"
 }
 
 func summarizeExitIPs(obs []ExitObservation) string {

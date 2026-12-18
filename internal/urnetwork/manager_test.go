@@ -513,6 +513,27 @@ func TestManagerCircuitOpenTriggersEarlyRetest(t *testing.T) {
 	}, "proxy last_tested_at refreshed")
 }
 
+func TestSummarizeIppure(t *testing.T) {
+	yes := true
+	no := false
+	score := 12
+	got := summarizeIppure(&IppureCheck{IP: "1.2.3.4", ASN: 7922, Organization: "Comcast", IsResidential: &yes, FraudScore: &score})
+	for _, want := range []string{"isResidential=true", "ip=1.2.3.4", "asn=7922", "org=Comcast", "fraud_score=12"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("summarizeIppure = %q, want %q", got, want)
+		}
+	}
+	if got := summarizeIppure(nil); got != "ippure=无结果" {
+		t.Fatalf("summarizeIppure(nil) = %q", got)
+	}
+	if got := summarizeIppure(&IppureCheck{IsResidential: &no}); !strings.Contains(got, "isResidential=false") {
+		t.Fatalf("summarizeIppure(false) = %q", got)
+	}
+	if got := summarizeIppure(&IppureCheck{}); !strings.Contains(got, "isResidential=缺失") {
+		t.Fatalf("summarizeIppure(missing) = %q", got)
+	}
+}
+
 func TestManagerDeleteAccountRemovesProxyAndSubscription(t *testing.T) {
 	fake, srv := newFakeURServer(t)
 	checker := &fakeChecker{}

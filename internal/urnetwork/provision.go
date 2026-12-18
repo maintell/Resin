@@ -350,6 +350,12 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 		return err
 	}
 	limiter := m.getLimiter(networkID)
+	startCfg := m.Config()
+	startLocation := startCfg.LocationName
+	if startLocation == "" {
+		startLocation = "Best available"
+	}
+	m.logf("[URnetwork] [%s] 开始轮换代理: 区域=%s(%s) pin_provider=%t", acct.NetworkName, startLocation, startCfg.LocationType, startCfg.PinProvider)
 
 	seen := map[string]bool{}
 	tried := map[string]bool{}
@@ -418,11 +424,12 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 				}
 				if exhausted {
 					pinFallback = true
-					m.logf("[URnetwork] [%s] 区域 %s 的提供商已枚举完，回退为区域自动分配", acct.NetworkName, cfg.LocationName)
+					m.logf("[URnetwork] [%s] 区域 %s 的提供商已枚举完（已尝试 %d 个），回退为区域自动分配（不再钉住单一提供商）", acct.NetworkName, cfg.LocationName, len(tried))
 				} else if prov != nil {
 					spec.ProviderClientID = prov.ClientID
 					pinProviderID = prov.ClientID
-					pinLabel = "（钉住 " + providerLabel(prov) + "）"
+					pinLabel = fmt.Sprintf("（钉住 %s，provider=%s）", providerLabel(prov), shortClientID(prov.ClientID))
+					m.logf("[URnetwork] [%s] 第 %d 次选择提供商: %s provider=%s", acct.NetworkName, attempts+1, providerLabel(prov), shortClientID(prov.ClientID))
 				}
 			}
 			if spec.ProviderClientID == "" {
@@ -467,7 +474,7 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 				default:
 					if pinProviderID != "" {
 						attempts++
-						msg := "钉住提供商创建代理失败，尝试下一提供商: " + pcErr.Error()
+						msg := fmt.Sprintf("钉住提供商 provider=%s 创建代理失败，尝试下一提供商: %s", shortClientID(pinProviderID), pcErr.Error())
 						m.setAccountLastError(networkID, msg)
 						m.logf("[URnetwork] [%s] %s", acct.NetworkName, msg)
 						continue
@@ -542,7 +549,7 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 			return err
 		}
 		m.setAccountLastError(networkID, "")
-		m.logf("[URnetwork] [%s] 第 %d 次创建 HTTPS 代理%s，检测出口…", acct.NetworkName, attempts, pinLabel)
+		m.logf("[URnetwork] [%s] 第 %d 次创建 HTTPS 代理 %s%s，开始检测出口（residential/IDC）…", acct.NetworkName, attempts, shortClientID(created.ClientID), pinLabel)
 
 		res := checker.CheckProxyURL(ctx, created.HTTPSProxyURL)
 		testedAt := time.Now().UnixNano()
@@ -563,7 +570,7 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 			if err := m.syncSubscription(); err != nil {
 				m.logf("[URnetwork] 更新托管订阅失败: %v", err)
 			}
-			m.logf("[URnetwork] [%s] 第 %d 次代理可用: %s", acct.NetworkName, attempts, summarizeExitIPs(res.Observations))
+			m.logf("[URnetwork] [%s] 第 %d 次代理通过 residential/可用性检测%s: %s; %s", acct.NetworkName, attempts, pinLabel, summarizeExitIPs(res.Observations), summarizeIppure(res.Ippure))
 			return nil
 		}
 
@@ -577,7 +584,7 @@ func (m *Manager) rotateUntilUsable(ctx context.Context, client *APIClient, chec
 			m.logf("[URnetwork] [%s] 删除未通过代理失败（下次清理）: %v", acct.NetworkName, rmErr)
 		}
 		m.setAccountLastError(networkID, fmt.Sprintf("第 %d 次出口检测未通过: %s", attempts, failMsg))
-		m.logf("[URnetwork] [%s] 第 %d 次出口检测未通过: %s", acct.NetworkName, attempts, failMsg)
+		m.logf("[URnetwork] [%s] 第 %d 次出口检测未通过%s: %s; %s", acct.NetworkName, attempts, pinLabel, failMsg, summarizeIppure(res.Ippure))
 
 		// Stop rotating if the daily allowance is exhausted; a fresh proxy
 		// cannot pass the exit check without quota.
