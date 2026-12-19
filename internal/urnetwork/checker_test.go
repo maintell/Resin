@@ -229,7 +229,7 @@ func TestCheckResultAcceptable(t *testing.T) {
 	if !mixedAllowed.Acceptable() {
 		t.Fatal("mixed allowed ISPs should be acceptable")
 	}
-	for _, isp := range []string{"AT&T Enterprises, LLC", "RCN", "Google Fiber Inc.", "Cox Communications Inc.", "Windstream Communications LLC", "AS22773 Glide Student & Residential Limited"} {
+	for _, isp := range []string{"AT&T Enterprises, LLC", "RCN", "Google Fiber Inc.", "Cox Communications Inc.", "Windstream Communications LLC", "AS22773 Glide Student & Residential Limited", "Glide Student & Residential Limited"} {
 		if matchAllowedResidentialISP(isp) == "" {
 			t.Fatalf("expected ISP %q to be allowed", isp)
 		}

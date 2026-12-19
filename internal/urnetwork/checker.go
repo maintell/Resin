@@ -62,7 +62,7 @@ var allowedResidentialISPs = []struct {
 	{Name: "AT&T", Keywords: []string{"at&t"}, ASNs: []string{"as7018"}},
 	{Name: "RCN", Keywords: []string{"rcn"}, ASNs: []string{"as6079"}},
 	{Name: "Google Fiber", Keywords: []string{"google fiber"}, ASNs: []string{"as16591"}},
-	{Name: "Cox", Keywords: []string{"cox"}, ASNs: []string{"as22773"}},
+	{Name: "Cox", Keywords: []string{"cox", "glide student"}, ASNs: []string{"as22773"}},
 	{Name: "Windstream", Keywords: []string{"windstream"}, ASNs: []string{"as7029"}},
 }
 
