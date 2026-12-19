@@ -41,11 +41,12 @@ func (f *fakeChecker) CheckProxyURL(_ context.Context, rawURL string) CheckResul
 func okCheckResult(ip, org string) CheckResult {
 	f := false
 	residential := true
+	score := 5
 	return CheckResult{
 		Verified: true,
-		Ippure:   &IppureCheck{IP: ip, Organization: org, IsResidential: &residential},
+		Ippure:   &IppureCheck{IP: ip, Organization: org, IsResidential: &residential, FraudScore: &score},
 		Observations: []ExitObservation{{
-			Probe: "myip", IP: ip, Org: org, Hosting: &f, Verified: true,
+			Probe: "myip", IP: ip, Org: org, ISP: org, Hosting: &f, Verified: true,
 		}},
 	}
 }
@@ -379,7 +380,7 @@ func TestManagerCreateAccountRotateAndTestFailure(t *testing.T) {
 		if strings.Contains(rawURL, "tok-2.") {
 			return idcCheckResult("10.0.0.2")
 		}
-		return okCheckResult("8.8.8.8", "Zen Internet Ltd")
+		return okCheckResult("8.8.8.8", "RCN")
 	})
 	if err := mgr.TriggerAction(netID, "test"); err != nil {
 		t.Fatalf("TriggerAction test: %v", err)
@@ -438,7 +439,7 @@ func TestManagerCreateAccountRotateAndTestFailure(t *testing.T) {
 	fake.mu.Lock()
 	fake.balance[netID] = 30 << 30
 	fake.mu.Unlock()
-	checker.set(func(rawURL string) CheckResult { return okCheckResult("8.8.8.8", "Zen Internet Ltd") })
+	checker.set(func(rawURL string) CheckResult { return okCheckResult("8.8.8.8", "RCN") })
 	if err := mgr.TriggerAction(netID, "refresh_login"); err != nil {
 		t.Fatalf("refresh_login after quota reset: %v", err)
 	}

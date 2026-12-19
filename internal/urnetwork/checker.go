@@ -52,8 +52,81 @@ type IppureCheck struct {
 	IsBroadcast   *bool  `json:"isBroadcast,omitempty"`
 }
 
+const maxAcceptableFraudScore = 20
+
+var allowedResidentialISPs = []struct {
+	Name     string
+	Keywords []string
+	ASNs     []string
+}{
+	{Name: "AT&T", Keywords: []string{"at&t"}, ASNs: []string{"as7018"}},
+	{Name: "RCN", Keywords: []string{"rcn"}, ASNs: []string{"as6079"}},
+	{Name: "Google Fiber", Keywords: []string{"google fiber"}, ASNs: []string{"as16591"}},
+	{Name: "Cox", Keywords: []string{"cox"}, ASNs: []string{"as22773"}},
+	{Name: "Windstream", Keywords: []string{"windstream"}, ASNs: []string{"as7029"}},
+}
+
 func (c *IppureCheck) Residential() bool {
 	return c != nil && c.IsResidential != nil && *c.IsResidential
+}
+
+// FraudScoreBelowLimit requires an explicit fraudScore below 20; missing scores
+// are rejected so an unclassified exit never gets pinned.
+func (c *IppureCheck) FraudScoreBelowLimit() bool {
+	return c != nil && c.FraudScore != nil && *c.FraudScore < maxAcceptableFraudScore
+}
+
+func matchAllowedResidentialISP(text string) string {
+	low := strings.ToLower(strings.TrimSpace(text))
+	if low == "" {
+		return ""
+	}
+	for _, def := range allowedResidentialISPs {
+		for _, kw := range def.Keywords {
+			if strings.Contains(low, kw) {
+				return def.Name
+			}
+		}
+		for _, asn := range def.ASNs {
+			if strings.Contains(low, asn) {
+				return def.Name
+			}
+		}
+	}
+	return ""
+}
+
+// assessAllowedISP checks every non-empty ISP/Org observation label against the
+// allowlist. When observations carry no ISP label, fall back to ippure org.
+func assessAllowedISP(observations []ExitObservation, ippure *IppureCheck) (string, []string, bool) {
+	matched := ""
+	allOK := true
+	seen := make([]string, 0, 4)
+	for _, o := range observations {
+		for _, v := range []string{o.Org, o.ISP} {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			if !containsString(seen, v) {
+				seen = append(seen, v)
+			}
+			if label := matchAllowedResidentialISP(v); label == "" {
+				allOK = false
+			} else if matched == "" {
+				matched = label
+			}
+		}
+	}
+	if len(seen) == 0 && ippure != nil {
+		if label := matchAllowedResidentialISP(ippure.Organization); label != "" {
+			return label, seen, true
+		}
+	}
+	if !allOK || matched == "" {
+		return matched, seen, false
+	}
+	return matched, seen, true
 }
 
 type CheckResult struct {
@@ -66,7 +139,12 @@ type CheckResult struct {
 }
 
 func (r CheckResult) Acceptable() bool {
-	return r.Verified && !r.IDC && len(r.ProbeErrors) == 0 && len(r.Observations) > 0 && r.Ippure.Residential()
+	if !(r.Verified && !r.IDC && len(r.ProbeErrors) == 0 && len(r.Observations) > 0 &&
+		r.Ippure.Residential() && r.Ippure.FraudScoreBelowLimit()) {
+		return false
+	}
+	_, _, ok := assessAllowedISP(r.Observations, r.Ippure)
+	return ok
 }
 
 // Summary returns a compact human-readable summary of the failure reasons.
@@ -347,6 +425,25 @@ func (c *Checker) CheckProxy(ctx context.Context, proxyURL *url.URL) CheckResult
 			result.Reasons = append(result.Reasons, "ippure: isResidential 字段缺失")
 		} else {
 			result.Reasons = append(result.Reasons, ippureRejectReason(result.Ippure))
+		}
+	}
+	// ISP allowlist and fraud score gates apply only when the probe set itself
+	// succeeded; otherwise present the real probe errors instead of a bogus
+	// "missing ISP" reason.
+	if len(result.ProbeErrors) == 0 && len(result.Observations) > 0 {
+		if result.Ippure != nil && result.Ippure.Residential() {
+			if result.Ippure.FraudScore == nil {
+				result.Reasons = append(result.Reasons, "ippure: fraud_score 字段缺失")
+			} else if *result.Ippure.FraudScore >= maxAcceptableFraudScore {
+				result.Reasons = append(result.Reasons, fmt.Sprintf("ippure: fraud_score=%d >= %d", *result.Ippure.FraudScore, maxAcceptableFraudScore))
+			}
+		}
+		if _, seen, ok := assessAllowedISP(result.Observations, result.Ippure); !ok {
+			detail := "无 ISP 信息"
+			if len(seen) > 0 {
+				detail = strings.Join(seen, " / ")
+			}
+			result.Reasons = append(result.Reasons, "ISP 不在白名单（AT&T/RCN/Google Fiber/Cox/Windstream）: "+truncate(detail, 200))
 		}
 	}
 	return result

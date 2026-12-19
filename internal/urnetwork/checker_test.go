@@ -155,10 +155,15 @@ func TestClassifyExit(t *testing.T) {
 
 func TestCheckResultAcceptable(t *testing.T) {
 	residential := true
+	score := 19
+	baseIppure := func() *IppureCheck {
+		score := 19
+		return &IppureCheck{IsResidential: &residential, FraudScore: &score}
+	}
 	ok := CheckResult{
-		Observations: []ExitObservation{{Verified: true}},
+		Observations: []ExitObservation{{IP: "1.2.3.4", Org: "Cox Communications Inc.", ISP: "Cox Communications", Verified: true}},
 		Verified:     true,
-		Ippure:       &IppureCheck{IsResidential: &residential},
+		Ippure:       baseIppure(),
 	}
 	if !ok.Acceptable() {
 		t.Fatal("expected acceptable result")
@@ -185,14 +190,54 @@ func TestCheckResultAcceptable(t *testing.T) {
 	}
 	nonResidentialValue := false
 	nonResidential := ok
-	nonResidential.Ippure = &IppureCheck{IsResidential: &nonResidentialValue}
+	nonResidential.Ippure = &IppureCheck{IsResidential: &nonResidentialValue, FraudScore: &score}
 	if nonResidential.Acceptable() {
 		t.Fatal("ippure isResidential=false must not be acceptable")
 	}
 	missingField := ok
-	missingField.Ippure = &IppureCheck{}
+	missingField.Ippure = &IppureCheck{FraudScore: &score}
 	if missingField.Acceptable() {
 		t.Fatal("ippure with missing isResidential must not be acceptable")
+	}
+	missingFraud := ok
+	missingFraud.Ippure = &IppureCheck{IsResidential: &residential}
+	if missingFraud.Acceptable() {
+		t.Fatal("ippure without fraudScore must not be acceptable")
+	}
+	fraud20 := 20
+	tooRisky := ok
+	tooRisky.Ippure = &IppureCheck{IsResidential: &residential, FraudScore: &fraud20}
+	if tooRisky.Acceptable() {
+		t.Fatal("fraudScore=20 must not be acceptable")
+	}
+	disallowedISP := ok
+	disallowedISP.Observations = []ExitObservation{{IP: "1.2.3.4", Org: "Comcast Cable Communications, LLC", Verified: true}}
+	if disallowedISP.Acceptable() {
+		t.Fatal("disallowed ISP must not be acceptable")
+	}
+	missingISP := ok
+	missingISP.Observations = []ExitObservation{{IP: "1.2.3.4", Verified: true}}
+	missingISP.Ippure.Organization = ""
+	if missingISP.Acceptable() {
+		t.Fatal("missing ISP must not be acceptable")
+	}
+	mixedAllowed := ok
+	mixedAllowed.Observations = []ExitObservation{
+		{IP: "1.2.3.4", Org: "Cox Communications Inc.", Verified: true},
+		{IP: "1.2.3.4", ISP: "Windstream Communications LLC", Verified: true},
+	}
+	if !mixedAllowed.Acceptable() {
+		t.Fatal("mixed allowed ISPs should be acceptable")
+	}
+	for _, isp := range []string{"AT&T Enterprises, LLC", "RCN", "Google Fiber Inc.", "Cox Communications Inc.", "Windstream Communications LLC", "AS22773 Glide Student & Residential Limited"} {
+		if matchAllowedResidentialISP(isp) == "" {
+			t.Fatalf("expected ISP %q to be allowed", isp)
+		}
+	}
+	for _, isp := range []string{"Comcast Cable Communications, LLC", "Amazon.com, Inc.", ""} {
+		if matchAllowedResidentialISP(isp) != "" {
+			t.Fatalf("expected ISP %q to be rejected", isp)
+		}
 	}
 }
 
